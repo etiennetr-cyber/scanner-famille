@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.4.4';
+const VERSION='1.4.5';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -267,11 +267,14 @@ document.getElementById('fic').onchange=async e=>{
 };
 async function ajoutePage(img){
   const petite=redim(img,Q().src);
-  // détection DIRECTEMENT depuis la photo originale -> 320 px en une seule étape,
-  // exactement comme le viseur (vidéo -> 320 en une étape) : même pipeline, mêmes résultats.
+  // détection depuis la photo ORIGINALE (réduite à 320 px en une étape, comme le viseur)
   const coins=detecte(img);
-  const rr=appliqueRendu(petite,coins,'auto');
-  pile.push({img:petite,coins,mode:'auto',apercu:rr.toDataURL('image/jpeg',.55)});
+  // IMPORTANT : les coins sont en coordonnées de la photo originale -> on les ramène
+  // à l'échelle de l'image de travail (petite) avant tout usage (rendu, éditeur, PDF)
+  const kx=petite.width/img.width,ky=petite.height/img.height;
+  const coinsP=coins.map(p=>[Math.max(0,Math.min(p[0]*kx,petite.width)),Math.max(0,Math.min(p[1]*ky,petite.height))]);
+  const rr=appliqueRendu(petite,coinsP,'auto');
+  pile.push({img:petite,coins:coinsP,mode:'auto',apercu:rr.toDataURL('image/jpeg',.55)});
 }
 /* ---------- VISEUR EN DIRECT (cadre du document affiché avant la photo) ---------- */
 let visStream=null,visTimer=null;
