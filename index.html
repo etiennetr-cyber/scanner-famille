@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.4.3';
+const VERSION='1.4.4';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -267,7 +267,9 @@ document.getElementById('fic').onchange=async e=>{
 };
 async function ajoutePage(img){
   const petite=redim(img,Q().src);
-  const coins=detecte(petite);
+  // détection DIRECTEMENT depuis la photo originale -> 320 px en une seule étape,
+  // exactement comme le viseur (vidéo -> 320 en une étape) : même pipeline, mêmes résultats.
+  const coins=detecte(img);
   const rr=appliqueRendu(petite,coins,'auto');
   pile.push({img:petite,coins,mode:'auto',apercu:rr.toDataURL('image/jpeg',.55)});
 }
@@ -332,7 +334,7 @@ function detecte(cv){
   const plein=[[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
   const w=320,h=Math.max(1,Math.round(cv.height*320/cv.width));
   const c=document.createElement('canvas');c.width=w;c.height=h;
-  const x0=c.getContext('2d');x0.drawImage(cv,0,0,w,h);
+  const x0=c.getContext('2d');x0.imageSmoothingQuality='high';x0.drawImage(cv,0,0,w,h);
   const g=gris(x0,w,h);
   // image intégrale pour la moyenne locale (bloc ~1/12 de la largeur)
   const B=Math.max(8,Math.round(w/12));
