@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.4.1';
+const VERSION='1.4.2';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -273,8 +273,11 @@ async function ajoutePage(img){
 let visStream=null,visTimer=null;
 async function viseurOpen(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('⚠️ Viseur non disponible ici — utilise l’app photo');return}
-  try{visStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}})}
-  catch(err){toast('⚠️ Accès caméra refusé — utilise l’app photo');return}
+  try{visStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4032},height:{ideal:3024}}})}
+  catch(err){try{visStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}})}catch(e2){toast('⚠️ Accès caméra refusé — utilise l’app photo');return}}
+  // mise au point continue si l'appareil la propose (netteté du document)
+  try{const tr=visStream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():null;
+      if(caps&&caps.focusMode&&caps.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   document.getElementById('visVideo').srcObject=visStream;
   document.getElementById('viseur').style.display='flex';
   clearInterval(visTimer);visTimer=setInterval(viseurDetecte,450);
@@ -333,41 +336,66 @@ function detecte(cv){
   const B=Math.max(8,Math.round(w/12));
   const I=new Float64Array((w+1)*(h+1));
   for(let y=0;y<h;y++){let rs=0;for(let x=0;x<w;x++){rs+=g[y*w+x];I[(y+1)*(w+1)+x+1]=I[y*(w+1)+x+1]+rs}}
-  const bin=new Uint8Array(w*h);
+  const bin=new Uint8Array(w*h);const moy=new Float32Array(w*h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const x1=Math.min(w,x+B),y1=Math.min(h,y+B),x0b=Math.max(0,x-B),y0b=Math.max(0,y-B);
     const s=I[y1*(w+1)+x1]-I[y0b*(w+1)+x1]-I[y1*(w+1)+x0b]+I[y0b*(w+1)+x0b];
     const n=(x1-x0b)*(y1-y0b);
     const v=g[y*w+x],m=s/Math.max(1,n);
+    moy[y*w+x]=m;
     bin[y*w+x]=(v>m+8&&v>80)?1:0;
   }
-  // plus grande composante connexe (BFS 4-connexe) ; on retient sa graine
-  const vis=new Uint8Array(w*h);let bestN=0,bestSeed=-1;const pileB=[];
-  for(let i=0;i<w*h;i++){
-    if(!bin[i]||vis[i])continue;
-    pileB.length=0;pileB.push(i);vis[i]=1;
-    let n=0;
-    while(pileB.length){
-      const p=pileB.pop();n++;
-      const px=p%w,py=(p/w)|0;
-      if(px>0&&bin[p-1]&&!vis[p-1]){vis[p-1]=1;pileB.push(p-1)}
-      if(px<w-1&&bin[p+1]&&!vis[p+1]){vis[p+1]=1;pileB.push(p+1)}
-      if(py>0&&bin[p-w]&&!vis[p-w]){vis[p-w]=1;pileB.push(p-w)}
-      if(py<h-1&&bin[p+w]&&!vis[p+w]){vis[p+w]=1;pileB.push(p+w)}
+  // LE CENTRE EST LA RÉFÉRENCE : le document est visé au centre de l'appareil photo.
+  // On part du pixel "papier" le plus proche du centre et on remplit depuis lui (le document
+  // grandit vers l'extérieur jusqu'à ses bords) — au lieu de prendre la plus grande zone claire,
+  // qui peut être un coin de table ou un reflet.
+  function flood(mask,seed){
+    const m2=new Uint8Array(w*h);const st=[seed];m2[seed]=1;let n=1;
+    while(st.length){const p=st.pop();const px=p%w,py=(p/w)|0;
+      if(px>0&&mask[p-1]&&!m2[p-1]){m2[p-1]=1;n++;st.push(p-1)}
+      if(px<w-1&&mask[p+1]&&!m2[p+1]){m2[p+1]=1;n++;st.push(p+1)}
+      if(py>0&&mask[p-w]&&!m2[p-w]){m2[p-w]=1;n++;st.push(p-w)}
+      if(py<h-1&&mask[p+w]&&!m2[p+w]){m2[p+w]=1;n++;st.push(p+w)}
     }
-    if(n>bestN){bestN=n;bestSeed=i}
+    return{sel:m2,n};
   }
-  // zone trop petite (<4%) ou trop grande (>96%, tout l'écran est "papier") -> cadre plein
-  if(bestSeed<0||bestN<w*h*.04||bestN>w*h*.96)return plein;
-  // re-remplissage du masque de la plus grande composante
-  const sel=new Uint8Array(w*h);
-  pileB.length=0;pileB.push(bestSeed);sel[bestSeed]=1;
-  while(pileB.length){
-    const p=pileB.pop();const px=p%w,py=(p/w)|0;
-    if(px>0&&bin[p-1]&&!sel[p-1]){sel[p-1]=1;pileB.push(p-1)}
-    if(px<w-1&&bin[p+1]&&!sel[p+1]){sel[p+1]=1;pileB.push(p+1)}
-    if(py>0&&bin[p-w]&&!sel[p-w]){sel[p-w]=1;pileB.push(p-w)}
-    if(py<h-1&&bin[p+w]&&!sel[p+w]){sel[p+w]=1;pileB.push(p+w)}
+  function graineCentre(mask){ // pixel "papier" le plus proche du centre de la photo
+    const cx=w>>1,cy=h>>1;let best=-1,bd=1e9;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      if(!mask[y*w+x])continue;
+      const d=(x-cx)*(x-cx)+(y-cy)*(y-cy);
+      if(d<bd){bd=d;best=y*w+x}
+    }
+    return best;
+  }
+  let sel=null;
+  const g0=graineCentre(bin);
+  if(g0>=0){const f=flood(bin,g0);if(f.n>=w*h*.04&&f.n<=w*h*.96)sel=f.sel}
+  // 2e chance : seuil ASSOUPLI (document un peu grisé / lumière faible), toujours depuis le centre
+  if(!sel){
+    const bin2=new Uint8Array(w*h);
+    for(let i=0;i<w*h;i++)bin2[i]=(g[i]>moy[i]+4&&g[i]>70)?1:0;
+    const g2=graineCentre(bin2);if(g2>=0){const f=flood(bin2,g2);if(f.n>=w*h*.04&&f.n<=w*h*.96)sel=f.sel}
+  }
+  // repli : plus grande composante stricte (viseur cadré large, centre hors document)
+  if(!sel){
+    const vis=new Uint8Array(w*h);let bestN=0,bestSeed=-1;const pileB=[];
+    for(let i=0;i<w*h;i++){
+      if(!bin[i]||vis[i])continue;
+      pileB.length=0;pileB.push(i);vis[i]=1;
+      let n=0;
+      while(pileB.length){
+        const p=pileB.pop();n++;
+        const px=p%w,py=(p/w)|0;
+        if(px>0&&bin[p-1]&&!vis[p-1]){vis[p-1]=1;pileB.push(p-1)}
+        if(px<w-1&&bin[p+1]&&!vis[p+1]){vis[p+1]=1;pileB.push(p+1)}
+        if(py>0&&bin[p-w]&&!vis[p-w]){vis[p-w]=1;pileB.push(p-w)}
+        if(py<h-1&&bin[p+w]&&!vis[p+w]){vis[p+w]=1;pileB.push(p+w)}
+      }
+      if(n>bestN){bestN=n;bestSeed=i}
+    }
+    if(bestSeed<0||bestN<w*h*.04||bestN>w*h*.96)return plein;
+    sel=flood(bin,bestSeed).sel;
   }
   // bords du blob : premier/dernier pixel du blob par ligne et par colonne + boîte englobante
   const L=new Int32Array(h).fill(-1),R=new Int32Array(h).fill(-1);
