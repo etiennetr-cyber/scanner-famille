@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Scanner Famille</title>
+<meta name="theme-color" content="#2563eb">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{--bleu:#2563eb;--bleu2:#1d4ed8;--fond:#f1f5f9;--carte:#fff;--txt:#0f172a;--gris:#64748b;--vert:#16a34a;--rouge:#dc2626}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -72,7 +78,7 @@ toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.0.1';
+const VERSION='1.1.1';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -84,6 +90,7 @@ initDB();
 function toast(m,duree){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display='none',duree||2600)}
 function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function auj(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function frDate(iso){const p=(iso||'').split('-');return p.length===3?p[2]+'-'+p[1]+'-'+p[0]:iso}
 
 /* ---------- IDB copies locales ---------- */
 function idbOpen(){return new Promise((res,rej)=>{if(idb)return res(idb);const r=indexedDB.open('sfDocs',1);r.onupgradeneeded=e=>{e.target.result.createObjectStore('docs',{keyPath:'id'})};r.onsuccess=e=>{idb=e.target.result;res(idb)};r.onerror=()=>rej(r.error)})}
@@ -107,9 +114,9 @@ function vueAccueil(app){
   document.getElementById('hTitre').innerHTML='📱 Scanner Famille';
   const h=DB.hist.slice(-25).reverse();
   app.innerHTML=`<div class="pastilles">${DB.rub.map(r=>`<div class="pastille" data-rub="${r.id}"><span class="ico">${r.ico||'📄'}</span><span class="nb">${esc(r.nom)}</span></div>`).join('')}<div class="pastille add" id="addRub"><span class="ico">➕</span><span class="nb">Nouvelle<br>rubrique</span></div></div>
-  <div class="carte"><h2>🕘 Derniers scans ${h.length?'':'<span style="font-weight:400;color:var(--gris);font-size:.8rem">— aucun pour le moment</span>'}</h2>
-  ${h.length?`<ul class="hist">${h.map(x=>`<li>📄 <span><b>${esc(x.nom)}</b><br><span class="meta">${esc(x.rub)} · ${esc(x.date)}</span></span><span class="cloud" title="${x.local?'copie sur ce téléphone':''}">${x.local?'📱':'☁️'}</span></li>`).join('')}</ul>`:''}</div>
-  <div class="carte"><h2>🗂️ Mes documents</h2><button class="btn sec grand" id="voirDocs">Voir les copies locales sur ce téléphone</button></div>`;
+  <div class="carte"><h2>🕘 Derniers scans ${h.length?'<span style="font-weight:400;color:var(--gris);font-size:.75rem">(sur Dropbox)</span>':'<span style="font-weight:400;color:var(--gris);font-size:.8rem">— aucun pour le moment</span>'}</h2>
+  ${h.length?`<ul class="hist">${h.map(x=>`<li>📄 <span><b>${esc(x.nom)}</b><br><span class="meta">${esc(x.rub)} · ${esc(frDate(x.date))}</span></span><span class="cloud" title="${x.cloud?'sur Dropbox':'en attente d’envoi'}${x.local?' · copie sur ce téléphone':''}">${x.local?'📱':'☁️'}</span></li>`).join('')}</ul>`:''}</div>
+  <div class="carte"><h2>🗂️ Mes documents <span style="font-weight:400;color:var(--gris);font-size:.75rem">(copies locales sur ce téléphone)</span></h2><button class="btn sec grand" id="voirDocs">Voir les copies locales</button></div>`;
   app.querySelectorAll('.pastille[data-rub]').forEach(p=>p.onclick=()=>{rubCour=p.dataset.rub;pile=[];vue='scan';rendu()});
   const ar=document.getElementById('addRub');if(ar)ar.onclick=()=>{vue='regl';rendu();setTimeout(()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;DB.rub.push({id:'r'+Date.now(),nom:n,ico:'📄'});sauve();vue='accueil';rendu()},50)};
   document.getElementById('voirDocs').onclick=()=>{vue='docs';rendu()};
@@ -140,7 +147,7 @@ function vueSave(app){
    <h2>📄 Fichiers produits</h2>
    <div class="row"><button class="btn sec" id="mLot" style="flex:1">1 PDF par page</button><button class="btn" id="mPage" style="flex:1">1 PDF pour le lot</button></div>
    <div style="margin-top:8px;font-size:.85rem;color:var(--gris)" id="mDesc"></div>
-   <label>Date du scan (nom du fichier : aaaa-mm-jj - objet.pdf)</label>
+   <label>Date du scan (nom du fichier : jj-mm-aaaa - objet.pdf)</label>
    <input type="date" id="fDate" value="${defDate}">
    <div style="margin-top:6px">${['01','02','03'].length?'':''}${[0,1,2,3].map(k=>`<button class="chip" data-j="${k}">aujourd'hui −${k}</button>`).join('')}</div>
    <label>Objet du scan (ex : facture EDF)</label>
@@ -155,10 +162,10 @@ function vueSave(app){
    <button class="btn grand" id="bGo" style="margin-top:10px">☁️ Envoyer vers Dropbox</button>
    <div class="avert" id="dbxEtat"></div>
   </div>`;
-  saveUI={mode:'page',copie:!!(memo.copie),date:defDate};
+  saveUI={mode:'lot',copie:!!(memo.copie),date:defDate};
   const majResume=()=>{const d=saveUI.date,o=(document.getElementById('fObjet').value||'objet').replace(/\.pdf$/,'');document.getElementById('resumeNom').innerHTML=saveUI.mode==='page'
-    ?`Sera créé : <b>${d} - ${esc(o)}.pdf</b> × ${pile.length} (dans « ${esc(DB.regl.dossier)}/${esc(r.nom)} »)`
-    :`Sera créé : <b>${d} - ${esc(o)}.pdf</b> (lot de ${pile.length} pages)`;document.getElementById('mDesc').textContent=saveUI.mode==='page'?'Un PDF par page photographiée.':'Un seul PDF regroupant toutes les pages.';document.getElementById('mPage').className=saveUI.mode==='page'?'btn':'btn sec';document.getElementById('mLot').className=saveUI.mode==='page'?'btn sec':'btn';document.getElementById('cPurge').className=saveUI.copie?'btn sec':'btn';document.getElementById('cGarde').className=saveUI.copie?'btn':'btn sec'};
+    ?`Sera créé : <b>${frDate(d)} - ${esc(o)}.pdf</b> × ${pile.length} (dans « ${esc(DB.regl.dossier)}/${esc(r.nom)} »)`
+    :`Sera créé : <b>${frDate(d)} - ${esc(o)}.pdf</b> (lot de ${pile.length} pages, 1 seul PDF)`;document.getElementById('mDesc').textContent=saveUI.mode==='page'?'Un PDF par page photographiée.':'Un seul PDF regroupant toutes les pages.';document.getElementById('mPage').className=saveUI.mode==='page'?'btn':'btn sec';document.getElementById('mLot').className=saveUI.mode==='page'?'btn sec':'btn';document.getElementById('cPurge').className=saveUI.copie?'btn sec':'btn';document.getElementById('cGarde').className=saveUI.copie?'btn':'btn sec'};
   document.getElementById('mLot').onclick=()=>{saveUI.mode='page';majResume()};
   document.getElementById('mPage').onclick=()=>{saveUI.mode='lot';majResume()};
   document.getElementById('cPurge').onclick=()=>{saveUI.copie=false;majResume()};
@@ -171,7 +178,7 @@ function vueSave(app){
   majResume();
 }
 function vueDocs(app){
-  document.getElementById('hTitre').innerHTML='🗂️ Mes documents (ce téléphone)';
+  document.getElementById('hTitre').innerHTML='🗂️ Mes documents — copies locales';
   app.innerHTML=`<div class="carte" id="listeDocs"><h2>Chargement…</h2></div>
   <div class="carte"><h2>🧹 Purge</h2><button class="btn danger grand" id="bPurge">Tout purger du téléphone</button><label style="font-weight:400;color:var(--gris)">Les fichiers restent sur Dropbox. Seules les copies locales et les images temporaires sont supprimées.</label></div>`;
   document.getElementById('bPurge').onclick=async()=>{if(confirm('Supprimer toutes les copies locales ? (les PDF restent sur Dropbox)')){await idbClear();DB.hist.forEach(h=>h.local=0);sauve();toast('🧹 Mémoire du téléphone purgée');rendu()}};
@@ -330,7 +337,7 @@ cvE.addEventListener('pointermove',e=>{if(dragIdx<0)return;const[x,y]=editPos(e)
 cvE.addEventListener('pointerup',()=>dragIdx=-1);
 document.getElementById('editRecadre').onclick=()=>{const c=detecte(editImg);editCorners=c;editAff();toast('🔍 Cadre redétecté')};
 document.getElementById('editMode').onchange=e=>{pile[editIdx].mode=e.target.value};
-document.getElementById('editOk').onclick=()=>{const p=pile[editIdx];p.coins=editCorners.map(c=>[...c]);const r=appliqueRendu(p.img,p.coins,p.mode);p.apercu=r.toDataURL('image/jpeg',.5);document.getElementById('modale').classList.remove('ouvert');rendu()};
+document.getElementById('editOk').onclick=()=>{const p=pile[editIdx];p.coins=editCorners.map(c=>[...c]);const r=appliqueRendu(p.img,p.coins,p.mode);p.apercu=r.toDataURL('image/jpeg',.5);document.getElementById('modale').classList.remove('ouvert');rendu();toast('✓ Cadre enregistré — pris en compte dans le PDF')};
 window.addEventListener('resize',()=>{if(document.getElementById('modale').classList.contains('ouvert'))editAff()});
 
 /* ---------- PDF (JPEG DCTDecode) ---------- */
@@ -431,7 +438,7 @@ async function enregistrer(){
   if(!objet){toast('⚠️ Précise l’objet du scan');return}
   const r=DB.rub.find(x=>x.id===rubCour);
   const d=saveUI.date||auj();
-  const base=(d+' - '+objet.replace(/[\/\\:*?"<>|]/g,'-')).substring(0,90);
+  const base=(frDate(d)+' - '+objet.replace(/[\/\\:*?"<>|]/g,'-')).substring(0,90);
   DB.memo[rubCour]=DB.memo[rubCour]||{};DB.memo[rubCour].date=d;DB.memo[rubCour].copie=saveUI.copie?1:0;sauve();
   const bGo=document.getElementById('bGo');bGo.disabled=true;bGo.textContent='⏳ Génération des PDF…';
   let blobs=[];
