@@ -60,6 +60,9 @@ input[type=text],input[type=date],input[type=password],select{width:100%;padding
 .editBar select{flex:1;min-width:90px}
 toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:11px 18px;border-radius:10px;font-size:.9rem;z-index:200;display:none;max-width:92%;text-align:center}
 .avert{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;font-size:.82rem;color:#92400e;margin:10px 0}
+h2 .raz{margin-left:auto;background:#e2e8f0;color:#475569;border:none;border-radius:8px;font-size:.72rem;font-weight:600;padding:5px 10px;cursor:pointer;transition:background .15s}
+h2 .raz:active{background:#cbd5e1}
+h2{display:flex;align-items:center;gap:8px}
 .rubIco{cursor:pointer;font-size:1.1rem}
 </style>
 </head>
@@ -81,7 +84,7 @@ toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.2.0';
+const VERSION='1.2.1';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -117,12 +120,13 @@ function vueAccueil(app){
   document.getElementById('hTitre').innerHTML='📱 Scanner Famille';
   const h=DB.hist.slice(-25).reverse();
   app.innerHTML=`<div class="pastilles">${DB.rub.map(r=>`<div class="pastille" data-rub="${r.id}"><span class="ico">${r.ico||'📄'}</span><span class="nb">${esc(r.nom)}</span></div>`).join('')}<div class="pastille add" id="addRub"><span class="ico">➕</span><span class="nb">Nouvelle<br>rubrique</span></div></div>
-  <div class="carte"><h2>🕘 Derniers scans ${h.length?'<span style="font-weight:400;color:var(--gris);font-size:.75rem">(sur Dropbox)</span>':'<span style="font-weight:400;color:var(--gris);font-size:.8rem">— aucun pour le moment</span>'}</h2>
+  <div class="carte"><h2>🕘 Derniers scans ${h.length?'<span style="font-weight:400;color:var(--gris);font-size:.75rem">(sur Dropbox)</span>':'<span style="font-weight:400;color:var(--gris);font-size:.8rem">— aucun pour le moment</span>'}${h.length?'<button class="raz" id="bRazHist" title="Vider la liste des derniers scans">🧹 Remise à zéro</button>':''}</h2>
   ${h.length?`<ul class="hist">${h.map(x=>`<li>📄 <span><b>${esc(x.nom)}</b><br><span class="meta">${esc(x.rub)} · ${esc(x.date)}</span></span><span class="cloud" title="${x.cloud?'sur Dropbox':'en attente d’envoi'}${x.local?' · copie sur ce téléphone':''}">${x.local?'📱':'☁️'}</span></li>`).join('')}</ul>`:''}</div>
   <div class="carte"><h2>🗂️ Mes documents <span style="font-weight:400;color:var(--gris);font-size:.75rem">(copies locales sur ce téléphone)</span></h2><button class="btn sec grand" id="voirDocs">Voir les copies locales</button></div>`;
   app.querySelectorAll('.pastille[data-rub]').forEach(p=>p.onclick=()=>{rubCour=p.dataset.rub;pile=[];vue='scan';rendu()});
   const ar=document.getElementById('addRub');if(ar)ar.onclick=()=>{vue='regl';rendu();setTimeout(()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;DB.rub.push({id:'r'+Date.now(),nom:n,ico:'📄'});sauve();vue='accueil';rendu()},50)};
   document.getElementById('voirDocs').onclick=()=>{vue='docs';rendu()};
+  const br=document.getElementById('bRazHist');if(br)br.onclick=()=>{if(confirm('Vider la liste des derniers scans ?\n\nLes fichiers ne sont NI supprimés de Dropbox NI du téléphone : seule la liste de rappel disparaît.')){DB.hist=[];sauve();rendu();toast('🧹 Liste des derniers scans vidée')}};
 }
 function vueScan(app){
   const r=DB.rub.find(x=>x.id===rubCour);
