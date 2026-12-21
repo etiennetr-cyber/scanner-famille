@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.4.0';
+const VERSION='1.4.1';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -321,7 +321,10 @@ function otsu(g){let sum=0;for(let i=0;i<g.length;i++)sum+=g[i];const hist=new A
 /* Détection des 4 coins : pixels clairs (papier) + points extrêmes en x+y / x−y */
 function detecte(cv){
   // Détection : seuillage ADAPTATIF (le pixel est "papier" s'il est plus clair que sa moy. locale)
-  // puis plus grande zone connexe, puis coins extrêmes de cette zone -> robuste aux ombres et aux tables claires
+  // puis plus grande zone connexe -> robuste aux ombres et aux tables claires.
+  // Coins : on ajuste les 4 DROITES du document (bords gauche/droit/haut/bas) sur les bords du blob
+  // et on prend leurs INTERSECTIONS : un petit défaut du blob (ombre, reflet) ne décale plus les coins.
+  const plein=[[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
   const w=320,h=Math.max(1,Math.round(cv.height*320/cv.width));
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const x0=c.getContext('2d');x0.drawImage(cv,0,0,w,h);
@@ -338,39 +341,121 @@ function detecte(cv){
     const v=g[y*w+x],m=s/Math.max(1,n);
     bin[y*w+x]=(v>m+8&&v>80)?1:0;
   }
-  // plus grande composante connexe (BFS 4-connexe)
-  const vis=new Uint8Array(w*h);let best=null,bestN=0;const pileB=[];
+  // plus grande composante connexe (BFS 4-connexe) ; on retient sa graine
+  const vis=new Uint8Array(w*h);let bestN=0,bestSeed=-1;const pileB=[];
   for(let i=0;i<w*h;i++){
     if(!bin[i]||vis[i])continue;
     pileB.length=0;pileB.push(i);vis[i]=1;
-    let n=0,minS=1e9,maxS=-1e9,minD=1e9,maxD=-1e9;
+    let n=0;
     while(pileB.length){
       const p=pileB.pop();n++;
-      const px=p%w,py=(p/w)|0,S=px+py,D=px-py;
-      if(S<minS)minS=S;if(S>maxS)maxS=S;if(D<minD)minD=D;if(D>maxD)maxD=D;
+      const px=p%w,py=(p/w)|0;
       if(px>0&&bin[p-1]&&!vis[p-1]){vis[p-1]=1;pileB.push(p-1)}
       if(px<w-1&&bin[p+1]&&!vis[p+1]){vis[p+1]=1;pileB.push(p+1)}
       if(py>0&&bin[p-w]&&!vis[p-w]){vis[p-w]=1;pileB.push(p-w)}
       if(py<h-1&&bin[p+w]&&!vis[p+w]){vis[p+w]=1;pileB.push(p+w)}
     }
-    if(n>bestN){bestN=n;best=[minS,maxS,minD,maxD]}
+    if(n>bestN){bestN=n;bestSeed=i}
   }
   // zone trop petite (<4%) ou trop grande (>96%, tout l'écran est "papier") -> cadre plein
-  if(!best||bestN<w*h*.04||bestN>w*h*.96)return [[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
-  // coins extrêmes de la composante : on cherche les points réels du blob aux extrêmes S/D
-  let TL=null,TR=null,BR=null,BL=null;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const p=y*w+x;if(!bin[p])continue;const S=x+y,D=x-y;
-    if(S===best[0]&&(!TL||x<TL[0]))TL=[x,y];
-    if(D===best[3]&&(!TR||y<TR[1]))TR=[x,y];
-    if(S===best[1]&&(!BR||y>BR[1]))BR=[x,y];
-    if(D===best[2]&&(!BL||y>BL[1]))BL=[x,y];
+  if(bestSeed<0||bestN<w*h*.04||bestN>w*h*.96)return plein;
+  // re-remplissage du masque de la plus grande composante
+  const sel=new Uint8Array(w*h);
+  pileB.length=0;pileB.push(bestSeed);sel[bestSeed]=1;
+  while(pileB.length){
+    const p=pileB.pop();const px=p%w,py=(p/w)|0;
+    if(px>0&&bin[p-1]&&!sel[p-1]){sel[p-1]=1;pileB.push(p-1)}
+    if(px<w-1&&bin[p+1]&&!sel[p+1]){sel[p+1]=1;pileB.push(p+1)}
+    if(py>0&&bin[p-w]&&!sel[p-w]){sel[p-w]=1;pileB.push(p-w)}
+    if(py<h-1&&bin[p+w]&&!sel[p+w]){sel[p+w]=1;pileB.push(p+w)}
   }
+  // bords du blob : premier/dernier pixel du blob par ligne et par colonne + boîte englobante
+  const L=new Int32Array(h).fill(-1),R=new Int32Array(h).fill(-1);
+  const T=new Int32Array(w).fill(-1),Bt=new Int32Array(w).fill(-1);
+  let bx0=w,bx1=-1,by0=h,by1=-1;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    if(!sel[y*w+x])continue;
+    if(L[y]<0||x<L[y])L[y]=x;
+    if(R[y]<0||x>R[y])R[y]=x;
+    if(T[x]<0||y<T[x])T[x]=y;
+    if(Bt[x]<0||y>Bt[x])Bt[x]=y;
+    if(x<bx0)bx0=x;if(x>bx1)bx1=x;if(y<by0)by0=y;if(y>by1)by1=y;
+  }
+  // ajustement d'une DROITE ROBUSTE (mini-RANSAC déterministe) : plusieurs droites candidates
+  // tirées de paires de mesures, on garde celle qui rallie le plus de mesures à ±3 px puis on
+  // raffine -> un bord localement abîmé (ombre, reflet qui déborde) est écarté, la droite suit le vrai bord
+  function fit(pts){
+    if(pts.length<8)return null;
+    const ls=q=>{let n=0,sx=0,sy=0,sxx=0,sxy=0;
+      for(const t of q){const x=t[0],y=t[1];n++;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y}
+      const den=n*sxx-sx*sx;if(Math.abs(den)<1e-6)return null;
+      const a=(n*sxy-sx*sy)/den;return{a,b:(sy-a*sx)/n}};
+    const n=pts.length,tol=3;
+    const cand=[[0,n>>1],[0,n-1],[n>>1,n-1],[n>>2,(3*n)>>2],[(n/3)|0,(2*n/3)|0],[n>>3,n-(n>>3)]];
+    let f=null,bestIn=0;
+    for(const pr of cand){
+      const i=pr[0],j=pr[1];
+      if(i===j)continue;
+      const x1=pts[i][0],y1=pts[i][1],x2=pts[j][0],y2=pts[j][1];
+      if(x1===x2)continue;
+      const a=(y2-y1)/(x2-x1),b=y1-a*x1;
+      let inl=0;
+      for(const t of pts)if(Math.abs(t[1]-a*t[0]-b)<=tol)inl++;
+      if(inl>bestIn){bestIn=inl;f={a,b}}
+    }
+    if(!f||bestIn<Math.max(8,pts.length*.45))return null;
+    for(let it=0;it<2;it++){ // raffinement LS sur les points proches de la candidate
+      const q=pts.filter(t=>Math.abs(t[1]-f.a*t[0]-f.b)<=tol+it*2);
+      if(q.length<8)break;
+      const f2=ls(q);if(!f2)break;f=f2;
+    }
+    const inl=pts.filter(t=>Math.abs(t[1]-f.a*t[0]-f.b)<=tol*2);
+    let dev=0;
+    for(const t of(inl.length>=8?inl:pts))dev=Math.max(dev,Math.abs(t[1]-f.a*t[0]-f.b));
+    return{a:f.a,b:f.b,dev,frac:inl.length/pts.length};
+  }
+  const bw=bx1-bx0+1,bh=by1-by0+1;
+  // échantillons pris sur la bande centrale de chaque bord (on évite les zones de coins, souvent abîmées)
+  const gy0=by0+Math.round(bh*.18),gy1=by1-Math.round(bh*.18);
+  const gx0=bx0+Math.round(bw*.18),gx1=bx1-Math.round(bw*.18);
+  const ptsG=[],ptsD=[],ptsH=[],ptsB=[];
+  for(let y=gy0;y<=gy1;y++){
+    if(L[y]>=0)ptsG.push([y,L[y]]);
+    if(R[y]>=0)ptsD.push([y,R[y]]);
+  }
+  for(let x=gx0;x<=gx1;x++){
+    if(T[x]>=0)ptsH.push([x,T[x]]);
+    if(Bt[x]>=0)ptsB.push([x,Bt[x]]);
+  }
+  const fG=fit(ptsG),fD=fit(ptsD),fH=fit(ptsH),fB=fit(ptsB);
   const kx=cv.width/w,ky=cv.height/h;
+  function inter(fv,fh){ // intersection d'un bord quasi-vertical (x=a*y+b) et quasi-horizontal (y=c*x+d)
+    const a=fv.a,b=fv.b,c=fh.a,d=fh.b;
+    const den=1-c*a;
+    if(Math.abs(den)<1e-6)return null;
+    const y=(c*b+d)/den,x=a*y+b;
+    return[x,y];
+  }
+  if(fG&&fD&&fH&&fB&&fG.frac>=.5&&fD.frac>=.5&&fH.frac>=.5&&fB.frac>=.5&&fG.dev<w*.05&&fD.dev<w*.05&&fH.dev<w*.05&&fB.dev<w*.05){
+    const TL=inter(fG,fH),TR=inter(fD,fH),BR=inter(fD,fB),BL=inter(fG,fB);
+    // coins plausibles ? dans la boîte englobante (marge 4%), quad non croisé
+    const mx=bw*.04+2,my=bh*.04+2;
+    const ok=P=>P&&P[0]>=bx0-mx&&P[0]<=bx1+mx&&P[1]>=by0-my&&P[1]<=by1+my;
+    if(ok(TL)&&ok(TR)&&ok(BR)&&ok(BL)&&TL[0]<TR[0]&&TL[1]<BL[1])
+      return[TL,TR,BR,BL].map(p=>[p[0]*kx,p[1]*ky]);
+  }
+  // repli : coins extrêmes du blob (S=x+y, D=x−y) sur la composante sélectionnée
+  let TL=null,TR=null,BR=null,BL=null,minS=1e9,maxS=-1e9,minD=1e9,maxD=-1e9;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    if(!sel[y*w+x])continue;const S=x+y,D=x-y;
+    if(S<minS){minS=S;TL=[x,y]}if(S>maxS){maxS=S;BR=[x,y]}
+    if(D<minD){minD=D;BL=[x,y]}if(D>maxD){maxD=D;TR=[x,y]}
+  }
   const P=[TL,TR,BR,BL].map(p=>p?[p[0]*kx,p[1]*ky]:null);
-  if(P.some(p=>!p))return [[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
+  if(P.some(p=>!p))return plein;
   return P;
 }
+
 /* Homographie quad -> rectangle, rendu + mode couleur */
 function appliqueRendu(cvSrc,coins,mode){
   // coins attendus dans l'ordre [HG, HD, BD, BG] ; l1/l2 = bords latéraux (hauteur), l3/l4 = bords haut/bas (largeur)
