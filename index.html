@@ -81,7 +81,7 @@ toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.1.3';
+const VERSION='1.1.4';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -261,21 +261,24 @@ function detecte(cv){
   const c3=pts.reduce((a,b)=>-sx(b)-sy(b)>-sx(a)-sy(a)?b:a); // bas-droite
   const c4=pts.reduce((a,b)=>-sx(b)+sy(b)>-sx(a)+sy(a)?b:a); // bas-gauche
   const kx=cv.width/w,ky=cv.height/h;
-  const P=[[c1,c2,c3,c4]].flat().map(p=>[p[0]*kx,p[1]*ky]);
+  // ordre normalisé [haut-gauche, haut-droit, bas-droite, bas-gauche]
+  const P=[[c3,c2,c1,c4]].flat().map(p=>[p[0]*kx,p[1]*ky]);
   // marge intérieure de sécurité 1.5%
   return P;
 }
 /* Homographie quad -> rectangle, rendu + mode couleur */
 function appliqueRendu(cvSrc,coins,mode){
+  // coins attendus dans l'ordre [HG, HD, BD, BG] ; l1/l2 = bords latéraux (hauteur), l3/l4 = bords haut/bas (largeur)
   const [p1,p2,p3,p4]=coins;
   const l1=dist(p1,p4),l2=dist(p2,p3),l3=dist(p1,p2),l4=dist(p3,p4);
   const W=Math.max(l3,l4),H=Math.max(l1,l2);
-  const w=Math.min(1800,Math.round(W)),h=Math.round(w*H/W*(W/W));
-  const out=document.createElement('canvas');out.width=w;out.height=Math.round(w*(H/Math.max(W,1)));
+  const sc=Math.min(1,1800/Math.max(W,1));
+  const w=Math.max(1,Math.round(W*sc)),hh=Math.max(1,Math.round(H*sc));
+  const out=document.createElement('canvas');out.width=w;out.height=hh;
   const ctx=out.getContext('2d');
-  const Hm=homo(coins,[[0,0],[w-1,0],[w-1,out.height-1],[0,out.height-1]]);
-  if(Hm){dessineHomo(ctx,cvSrc,Hm,w,out.height)}else ctx.drawImage(cvSrc,0,0,w,out.height);
-  postRendu(ctx,w,out.height,mode);
+  const Hm=homo(coins,[[0,0],[w-1,0],[w-1,hh-1],[0,hh-1]]);
+  if(Hm){dessineHomo(ctx,cvSrc,Hm,w,hh)}else ctx.drawImage(cvSrc,0,0,w,hh);
+  postRendu(ctx,w,hh,mode);
   return out;
 }
 function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])}
