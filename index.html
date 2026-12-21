@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.4.2';
+const VERSION='1.4.3';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -170,6 +170,7 @@ function vueSave(app){
   document.getElementById('hTitre').innerHTML=`💾 Enregistrer — ${esc(r.nom)}`;
   app.innerHTML=`<div class="carte">
    <h2>📄 Fichiers produits</h2>
+   <button class="btn sec grand" id="bRetourPages" style="margin-bottom:10px">⬅ Retour aux pages du scan</button>
    <div class="row"><button class="btn sec" id="mLot" style="flex:1">1 PDF par page</button><button class="btn" id="mPage" style="flex:1">1 PDF pour le lot</button></div>
    <div style="margin-top:8px;font-size:.85rem;color:var(--gris)" id="mDesc"></div>
    <label>Date du scan (nom du fichier : aaaa-mm-jj - objet.pdf)</label>
@@ -208,6 +209,7 @@ function vueSave(app){
   document.getElementById('fObjet').oninput=majResume;
   const et=dbxEtatTxt();document.getElementById('dbxEtat').innerHTML=et.html;
   document.getElementById('bGo').onclick=enregistrer;
+  document.getElementById('bRetourPages').onclick=()=>{vue='scan';rendu()};
   majResume();
 }
 function vueDocs(app){
