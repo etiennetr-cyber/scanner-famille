@@ -81,7 +81,7 @@ toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.1.4';
+const VERSION='1.2.0';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -118,7 +118,7 @@ function vueAccueil(app){
   const h=DB.hist.slice(-25).reverse();
   app.innerHTML=`<div class="pastilles">${DB.rub.map(r=>`<div class="pastille" data-rub="${r.id}"><span class="ico">${r.ico||'📄'}</span><span class="nb">${esc(r.nom)}</span></div>`).join('')}<div class="pastille add" id="addRub"><span class="ico">➕</span><span class="nb">Nouvelle<br>rubrique</span></div></div>
   <div class="carte"><h2>🕘 Derniers scans ${h.length?'<span style="font-weight:400;color:var(--gris);font-size:.75rem">(sur Dropbox)</span>':'<span style="font-weight:400;color:var(--gris);font-size:.8rem">— aucun pour le moment</span>'}</h2>
-  ${h.length?`<ul class="hist">${h.map(x=>`<li>📄 <span><b>${esc(x.nom)}</b><br><span class="meta">${esc(x.rub)} · ${esc(frDate(x.date))}</span></span><span class="cloud" title="${x.cloud?'sur Dropbox':'en attente d’envoi'}${x.local?' · copie sur ce téléphone':''}">${x.local?'📱':'☁️'}</span></li>`).join('')}</ul>`:''}</div>
+  ${h.length?`<ul class="hist">${h.map(x=>`<li>📄 <span><b>${esc(x.nom)}</b><br><span class="meta">${esc(x.rub)} · ${esc(x.date)}</span></span><span class="cloud" title="${x.cloud?'sur Dropbox':'en attente d’envoi'}${x.local?' · copie sur ce téléphone':''}">${x.local?'📱':'☁️'}</span></li>`).join('')}</ul>`:''}</div>
   <div class="carte"><h2>🗂️ Mes documents <span style="font-weight:400;color:var(--gris);font-size:.75rem">(copies locales sur ce téléphone)</span></h2><button class="btn sec grand" id="voirDocs">Voir les copies locales</button></div>`;
   app.querySelectorAll('.pastille[data-rub]').forEach(p=>p.onclick=()=>{rubCour=p.dataset.rub;pile=[];vue='scan';rendu()});
   const ar=document.getElementById('addRub');if(ar)ar.onclick=()=>{vue='regl';rendu();setTimeout(()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;DB.rub.push({id:'r'+Date.now(),nom:n,ico:'📄'});sauve();vue='accueil';rendu()},50)};
@@ -152,7 +152,7 @@ function vueSave(app){
    <h2>📄 Fichiers produits</h2>
    <div class="row"><button class="btn sec" id="mLot" style="flex:1">1 PDF par page</button><button class="btn" id="mPage" style="flex:1">1 PDF pour le lot</button></div>
    <div style="margin-top:8px;font-size:.85rem;color:var(--gris)" id="mDesc"></div>
-   <label>Date du scan (nom du fichier : jj-mm-aaaa - objet.pdf)</label>
+   <label>Date du scan (nom du fichier : aaaa-mm-jj - objet.pdf)</label>
    <input type="date" id="fDate" value="${defDate}">
    <div style="margin-top:6px">${['01','02','03'].length?'':''}${[0,1,2,3].map(k=>`<button class="chip" data-j="${k}">aujourd'hui −${k}</button>`).join('')}</div>
    <label>Objet du scan (ex : facture EDF)</label>
@@ -169,8 +169,8 @@ function vueSave(app){
   </div>`;
   saveUI={mode:'lot',copie:!!(memo.copie),date:defDate};
   const majResume=()=>{const d=saveUI.date,o=(document.getElementById('fObjet').value||'objet').replace(/\.pdf$/,'');document.getElementById('resumeNom').innerHTML=saveUI.mode==='page'
-    ?`Sera créé : <b>${frDate(d)} - ${esc(o)}.pdf</b> × ${pile.length} (dans « ${esc(DB.regl.dossier)}/${esc(r.nom)} »)`
-    :`Sera créé : <b>${frDate(d)} - ${esc(o)}.pdf</b> (lot de ${pile.length} pages, 1 seul PDF)`;document.getElementById('mDesc').textContent=saveUI.mode==='page'?'Un PDF par page photographiée.':'Un seul PDF regroupant toutes les pages.';
+    ?`Sera créé : <b>${d} - ${esc(o)}.pdf</b> × ${pile.length} (dans « ${esc(DB.regl.dossier)}/${esc(r.nom)} »)`
+    :`Sera créé : <b>${d} - ${esc(o)}.pdf</b> (lot de ${pile.length} pages, 1 seul PDF)`;document.getElementById('mDesc').textContent=saveUI.mode==='page'?'Un PDF par page photographiée.':'Un seul PDF regroupant toutes les pages.';
    document.getElementById('mLot').className=saveUI.mode==='page'?'btn':'btn sec';
    document.getElementById('mPage').className=saveUI.mode==='lot'?'btn':'btn sec';
    document.getElementById('mLot').textContent=(saveUI.mode==='page'?'✓ ':'')+'1 PDF par page';
@@ -276,7 +276,8 @@ function appliqueRendu(cvSrc,coins,mode){
   const w=Math.max(1,Math.round(W*sc)),hh=Math.max(1,Math.round(H*sc));
   const out=document.createElement('canvas');out.width=w;out.height=hh;
   const ctx=out.getContext('2d');
-  const Hm=homo(coins,[[0,0],[w-1,0],[w-1,hh-1],[0,hh-1]]);
+  // homographie INVERSE (rectangle -> coins) : pour chaque pixel du PDF, où le chercher dans la photo
+  const Hm=homo([[0,0],[w-1,0],[w-1,hh-1],[0,hh-1]],coins);
   if(Hm){dessineHomo(ctx,cvSrc,Hm,w,hh)}else ctx.drawImage(cvSrc,0,0,w,hh);
   postRendu(ctx,w,hh,mode);
   return out;
@@ -454,7 +455,7 @@ async function enregistrer(){
   if(!objet){toast('⚠️ Précise l’objet du scan');return}
   const r=DB.rub.find(x=>x.id===rubCour);
   const d=saveUI.date||auj();
-  const base=(frDate(d)+' - '+objet.replace(/[\/\\:*?"<>|]/g,'-')).substring(0,90);
+  const base=(d+' - '+objet.replace(/[\/\\:*?"<>|]/g,'-')).substring(0,90);
   DB.memo[rubCour]=DB.memo[rubCour]||{};DB.memo[rubCour].date=d;DB.memo[rubCour].copie=saveUI.copie?1:0;sauve();
   const bGo=document.getElementById('bGo');bGo.disabled=true;bGo.textContent='⏳ Génération des PDF…';
   let blobs=[];
