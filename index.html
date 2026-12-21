@@ -74,6 +74,14 @@ h2{display:flex;align-items:center;gap:8px}
   <button id="bHome" title="Accueil" style="display:none">🏠</button>
 </header>
 <main id="app"></main>
+<div id="viseur" style="position:fixed;inset:0;background:#000;z-index:90;display:none;flex-direction:column">
+ <div style="flex:1;position:relative;overflow:hidden"><video id="visVideo" playsinline autoplay muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video><canvas id="visOverlay" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas></div>
+ <div style="background:#0f172a;padding:12px;display:flex;gap:10px;align-items:center">
+   <button class="btn sec" id="visClose">✕ Fermer</button>
+   <div style="flex:1;text-align:center;color:#94a3b8;font-size:.78rem" id="visEtat">Recherche du document…</div>
+   <button class="btn" id="visShot" style="border-radius:50%;width:58px;height:58px;flex:0 0 auto;font-size:1.4rem">📸</button>
+ </div>
+</div>
 <div id="modale"><div id="editZone"><canvas id="editCv"></canvas></div>
 <div class="editBar">
   <select id="editMode"><option value="auto">Rendu : Auto</option><option value="nb">Rendu : N&amp;B net</option><option value="couleur">Rendu : Couleur</option><option value="photo">Rendu : Photo</option></select>
@@ -84,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.2.1';
+const VERSION='1.3.0';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -132,13 +140,15 @@ function vueScan(app){
   const r=DB.rub.find(x=>x.id===rubCour);
   document.getElementById('hTitre').innerHTML=`${r.ico||'📄'} ${esc(r.nom)}`;
   app.innerHTML=`<div class="carte">
-   <button class="btn grand" id="bPhoto">📷 Prendre des photos</button>
+   <button class="btn grand" id="bViseur">📸 Viseur en direct (cadre automatique)</button>
+   <button class="btn sec grand" id="bPhoto" style="margin-top:8px">📷 Via l'app photo du téléphone</button>
    <label style="text-align:center;color:var(--gris);font-weight:400;margin-top:8px">Chaque photo = une page. Photographie le document à plat, fond contrasté si possible.</label>
    ${pile.length?`<div style="margin-top:12px"><h2 style="font-size:.9rem;margin-bottom:8px">Pages du scan (${pile.length}) — touche une page pour la recadrer / corriger</h2>
    <div class="pages">${pile.map((p,i)=>`<div class="pag" data-i="${i}"><span class="num">${i+1}</span><button class="del" data-d="${i}">✕</button><span class="mv"><button class="up" data-u="${i}" ${i===0?'disabled':''}>⬆</button><button class="dn" data-n="${i}" ${i===pile.length-1?'disabled':''}>⬇</button></span><img src="${p.apercu}"></div>`).join('')}</div></div>`:`<div class="avert">Aucune page. Le rognage automatique se règle page par page (tu peux corriger les 4 coins à la main si besoin).</div>`}
    ${pile.length?`<div style="margin-top:14px" class="row"><button class="btn" id="bSave" style="flex:2">💾 Enregistrer (${pile.length} page${pile.length>1?'s':''})</button><button class="btn danger" id="bVider">Vider</button></div>`:''}
   </div>`;
   document.getElementById('bPhoto').onclick=()=>document.getElementById('fic').click();
+  document.getElementById('bViseur').onclick=viseurOpen;
   const bs=document.getElementById('bSave');if(bs)bs.onclick=()=>{vue='save';rendu()};
   const bv=document.getElementById('bVider');if(bv)bv.onclick=()=>{if(confirm('Vider la pile de pages ?')){pile=[];rendu()}};
   app.querySelectorAll('.pag').forEach(p=>p.onclick=e=>{if(e.target.dataset.d!==undefined)return;openEdit(+p.dataset.i)});
@@ -238,36 +248,116 @@ document.getElementById('fic').onchange=async e=>{
   if(!fs.length)return;
   toast('⏳ Traitement des pages…');
   for(const f of fs){
-    const img=await chargerImg(f);
-    const petite=redim(img,1800);
-    const coins=detecte(petite);
-    const rendu=appliqueRendu(petite,coins,'auto');
-    pile.push({img:petite,coins,mode:'auto',apercu:rendu.toDataURL('image/jpeg',.5)});
+    try{const img=await chargerImg(f);await ajoutePage(img)}catch(err){toast('⚠️ Photo illisible, ignorée')}
   }
   rendu();toast('✅ '+fs.length+' page(s) ajoutée(s) — touche une page pour corriger le cadrage si besoin');
 };
+async function ajoutePage(img){
+  const petite=redim(img,2600);
+  const coins=detecte(petite);
+  const rr=appliqueRendu(petite,coins,'auto');
+  pile.push({img:petite,coins,mode:'auto',apercu:rr.toDataURL('image/jpeg',.55)});
+}
+/* ---------- VISEUR EN DIRECT (cadre du document affiché avant la photo) ---------- */
+let visStream=null,visTimer=null;
+async function viseurOpen(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('⚠️ Viseur non disponible ici — utilise l’app photo');return}
+  try{visStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}})}
+  catch(err){toast('⚠️ Accès caméra refusé — utilise l’app photo');return}
+  document.getElementById('visVideo').srcObject=visStream;
+  document.getElementById('viseur').style.display='flex';
+  clearInterval(visTimer);visTimer=setInterval(viseurDetecte,450);
+}
+function viseurDetecte(){
+  const vid=document.getElementById('visVideo');
+  if(!vid.videoWidth)return;
+  const c=document.createElement('canvas');c.width=320;c.height=Math.max(1,Math.round(320*vid.videoHeight/vid.videoWidth));
+  c.getContext('2d').drawImage(vid,0,0,c.width,c.height);
+  const coins=detecte(c);
+  const ov=document.getElementById('visOverlay');
+  const W=ov.clientWidth,H=ov.clientHeight;
+  if(ov.width!==W||ov.height!==H){ov.width=W;ov.height=H}
+  const ctx=ov.getContext('2d');ctx.clearRect(0,0,W,H);
+  const scale=Math.max(W/vid.videoWidth,H/vid.videoHeight);
+  const dx=(W-vid.videoWidth*scale)/2,dy=(H-vid.videoHeight*scale)/2;
+  const P=coins.map(p=>[dx+p[0]*(vid.videoWidth/c.width)*scale,dy+p[1]*(vid.videoHeight/c.height)*scale]);
+  const plein=coins[0][0]===0&&coins[0][1]===0&&coins[1][1]===0;
+  ctx.strokeStyle=plein?'#f59e0b':'#38bdf8';ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);for(let k=1;k<4;k++)ctx.lineTo(P[k][0],P[k][1]);ctx.closePath();ctx.stroke();
+  if(plein){ctx.fillStyle='rgba(245,158,11,.95)';ctx.font='bold 15px sans-serif';ctx.fillText('Document non détecté — approche-toi, fond contrasté',14,28)}
+  document.getElementById('visEtat').textContent=plein?'⚠️ Document non détecté — rapproche-toi, fond contrasté':'✅ Document détecté — cadre bleu : appuie sur 📸';
+}
+async function viseurShot(){
+  const vid=document.getElementById('visVideo');
+  if(!vid.videoWidth){toast('⚠️ Caméra pas prête');return}
+  const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;
+  c.getContext('2d').drawImage(vid,0,0);
+  viseurClose();
+  try{await ajoutePage(c);vue='scan';rendu();toast('📸 Page ajoutée — vérifie le cadre si besoin, 📸 à nouveau pour la suivante')}
+  catch(err){toast('⚠️ Capture impossible')}
+}
+function viseurClose(){
+  clearInterval(visTimer);visTimer=null;
+  if(visStream){visStream.getTracks().forEach(t=>t.stop());visStream=null}
+  document.getElementById('viseur').style.display='none';
+}
+document.getElementById('visShot').onclick=viseurShot;
+document.getElementById('visClose').onclick=viseurClose;
 function chargerImg(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f);const i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u})}
 function redim(img,max){const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c}
 function gris(ctx,w,h){const d=ctx.getImageData(0,0,w,h);const g=new Float32Array(w*h);for(let i=0;i<w*h;i++)g[i]=(d.data[i*4]*.299+d.data[i*4+1]*.587+d.data[i*4+2]*.114);return g}
 function otsu(g){let sum=0;for(let i=0;i<g.length;i++)sum+=g[i];const hist=new Array(256).fill(0);for(let i=0;i<g.length;i++)hist[g[i]|0]++;const total=g.length;let sumB=0,wB=0,max=0,th=127;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=total-wB;if(!wF)break;sumB+=t*hist[t];const mB=sumB/wB,mF=(sum-sumB)/wF;const v=wB*wF*(mB-mF)*(mB-mF);if(v>=max){max=v;th=t}}return th}
 /* Détection des 4 coins : pixels clairs (papier) + points extrêmes en x+y / x−y */
 function detecte(cv){
+  // Détection : seuillage ADAPTATIF (le pixel est "papier" s'il est plus clair que sa moy. locale)
+  // puis plus grande zone connexe, puis coins extrêmes de cette zone -> robuste aux ombres et aux tables claires
   const w=320,h=Math.max(1,Math.round(cv.height*320/cv.width));
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const x0=c.getContext('2d');x0.drawImage(cv,0,0,w,h);
-  const g=gris(x0,w,h);const th=Math.max(otsu(g),110);
-  const pts=[];const mx=w*.98,my=h*.98,ix=w*.02,iy=h*.02;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=g[y*w+x];if(v>th&&x>ix&&x<mx&&y>iy&&y<my)pts.push([x,y])}
-  if(pts.length<w*h*.02)return [[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
-  const sx=x=>x[0],sy=x=>x[1];
-  const c1=pts.reduce((a,b)=>sx(b)+sy(b)>sx(a)+sy(a)?b:a);   // haut-gauche
-  const c2=pts.reduce((a,b)=>sx(b)-sy(b)>sx(a)-sy(a)?b:a);   // haut-droit
-  const c3=pts.reduce((a,b)=>-sx(b)-sy(b)>-sx(a)-sy(a)?b:a); // bas-droite
-  const c4=pts.reduce((a,b)=>-sx(b)+sy(b)>-sx(a)+sy(a)?b:a); // bas-gauche
+  const g=gris(x0,w,h);
+  // image intégrale pour la moyenne locale (bloc ~1/12 de la largeur)
+  const B=Math.max(8,Math.round(w/12));
+  const I=new Float64Array((w+1)*(h+1));
+  for(let y=0;y<h;y++){let rs=0;for(let x=0;x<w;x++){rs+=g[y*w+x];I[(y+1)*(w+1)+x+1]=I[y*(w+1)+x+1]+rs}}
+  const bin=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const x1=Math.min(w,x+B),y1=Math.min(h,y+B),x0b=Math.max(0,x-B),y0b=Math.max(0,y-B);
+    const s=I[y1*(w+1)+x1]-I[y0b*(w+1)+x1]-I[y1*(w+1)+x0b]+I[y0b*(w+1)+x0b];
+    const n=(x1-x0b)*(y1-y0b);
+    const v=g[y*w+x],m=s/Math.max(1,n);
+    bin[y*w+x]=(v>m+8&&v>80)?1:0;
+  }
+  // plus grande composante connexe (BFS 4-connexe)
+  const vis=new Uint8Array(w*h);let best=null,bestN=0;const pileB=[];
+  for(let i=0;i<w*h;i++){
+    if(!bin[i]||vis[i])continue;
+    pileB.length=0;pileB.push(i);vis[i]=1;
+    let n=0,minS=1e9,maxS=-1e9,minD=1e9,maxD=-1e9;
+    while(pileB.length){
+      const p=pileB.pop();n++;
+      const px=p%w,py=(p/w)|0,S=px+py,D=px-py;
+      if(S<minS)minS=S;if(S>maxS)maxS=S;if(D<minD)minD=D;if(D>maxD)maxD=D;
+      if(px>0&&bin[p-1]&&!vis[p-1]){vis[p-1]=1;pileB.push(p-1)}
+      if(px<w-1&&bin[p+1]&&!vis[p+1]){vis[p+1]=1;pileB.push(p+1)}
+      if(py>0&&bin[p-w]&&!vis[p-w]){vis[p-w]=1;pileB.push(p-w)}
+      if(py<h-1&&bin[p+w]&&!vis[p+w]){vis[p+w]=1;pileB.push(p+w)}
+    }
+    if(n>bestN){bestN=n;best=[minS,maxS,minD,maxD]}
+  }
+  // zone trop petite (<4%) ou trop grande (>96%, tout l'écran est "papier") -> cadre plein
+  if(!best||bestN<w*h*.04||bestN>w*h*.96)return [[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
+  // coins extrêmes de la composante : on cherche les points réels du blob aux extrêmes S/D
+  let TL=null,TR=null,BR=null,BL=null;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const p=y*w+x;if(!bin[p])continue;const S=x+y,D=x-y;
+    if(S===best[0]&&(!TL||x<TL[0]))TL=[x,y];
+    if(D===best[3]&&(!TR||y<TR[1]))TR=[x,y];
+    if(S===best[1]&&(!BR||y>BR[1]))BR=[x,y];
+    if(D===best[2]&&(!BL||y>BL[1]))BL=[x,y];
+  }
   const kx=cv.width/w,ky=cv.height/h;
-  // ordre normalisé [haut-gauche, haut-droit, bas-droite, bas-gauche]
-  const P=[[c3,c2,c1,c4]].flat().map(p=>[p[0]*kx,p[1]*ky]);
-  // marge intérieure de sécurité 1.5%
+  const P=[TL,TR,BR,BL].map(p=>p?[p[0]*kx,p[1]*ky]:null);
+  if(P.some(p=>!p))return [[0,0],[cv.width,0],[cv.width,cv.height],[0,cv.height]];
   return P;
 }
 /* Homographie quad -> rectangle, rendu + mode couleur */
@@ -276,7 +366,7 @@ function appliqueRendu(cvSrc,coins,mode){
   const [p1,p2,p3,p4]=coins;
   const l1=dist(p1,p4),l2=dist(p2,p3),l3=dist(p1,p2),l4=dist(p3,p4);
   const W=Math.max(l3,l4),H=Math.max(l1,l2);
-  const sc=Math.min(1,1800/Math.max(W,1));
+  const sc=Math.min(1,2200/Math.max(W,1));
   const w=Math.max(1,Math.round(W*sc)),hh=Math.max(1,Math.round(H*sc));
   const out=document.createElement('canvas');out.width=w;out.height=hh;
   const ctx=out.getContext('2d');
@@ -297,9 +387,22 @@ function homo(src,dst){ // résolution 8x8 (matrice h) : maps src->dst
   return [...M.map((r,i)=>r[n]/r[i]),1];
 }
 function dessineHomo(ctx,img,h,w,hh){
+  // échantillonnage BILINÉAIRE (netteté) au lieu du plus proche voisin
   const d=ctx.getImageData(0,0,w,hh);const s=img.getContext('2d').getImageData(0,0,img.width,img.height);
+  const SW=img.width,SH=img.height,S=s.data,D=d.data;
   const f=(x,y)=>{const den=h[6]*x+h[7]*y+h[8];return[(h[0]*x+h[1]*y+h[2])/den,(h[3]*x+h[4]*y+h[5])/den]};
-  for(let y=0;y<hh;y++)for(let x=0;x<w;x++){const[sx,sy]=f(x+.5,y+.5);if(sx>=0&&sy>=0&&sx<img.width&&sy<img.height){const si=((sy|0)*img.width+(sx|0))*4,di=(y*w+x)*4;d.data[di]=s.data[si];d.data[di+1]=s.data[si+1];d.data[di+2]=s.data[si+2];d.data[di+3]=255}}
+  for(let y=0;y<hh;y++)for(let x=0;x<w;x++){
+    const[sx,sy]=f(x+.5,y+.5);
+    if(sx<0||sy<0||sx>=SW-1||sy>=SH-1)continue;
+    const x0=sx|0,y0=sy|0,fx=sx-x0,fy=sy-y0;
+    const i00=(y0*SW+x0)*4,i10=i00+4,i01=i00+SW*4,i11=i01+4;
+    const di=(y*w+x)*4;
+    for(let ch=0;ch<3;ch++){
+      const v=(S[i00+ch]*(1-fx)+S[i10+ch]*fx)*(1-fy)+(S[i01+ch]*(1-fx)+S[i11+ch]*fx)*fy;
+      D[di+ch]=v;
+    }
+    D[di+3]=255;
+  }
   ctx.putImageData(d,0,0);
 }
 function postRendu(ctx,w,h,mode){
@@ -398,10 +501,10 @@ async function pagesPdf(liste){
   const out=[];
   for(const p of liste){const r=appliqueRendu(p.img,p.coins,p.mode);
    // compresse
-   const c2=document.createElement('canvas');const maxW=1600;const sc=Math.min(1,maxW/r.width);c2.width=Math.round(r.width*sc);c2.height=Math.round(r.height*sc);
+   const c2=document.createElement('canvas');const maxW=2000;const sc=Math.min(1,maxW/r.width);c2.width=Math.round(r.width*sc);c2.height=Math.round(r.height*sc);
    if(sc<1)c2.getContext('2d').drawImage(r,0,0,c2.width,c2.height);
    const src=sc<1?c2:r;
-   out.push({dataURL:src.toDataURL('image/jpeg',.72),w:src.width,h:src.height});}
+   out.push({dataURL:src.toDataURL('image/jpeg',.82),w:src.width,h:src.height});}
   return out;
 }
 
