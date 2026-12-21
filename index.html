@@ -92,19 +92,23 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.3.0';
+const VERSION='1.4.0';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
 let idb=null;
 function charge(){try{return JSON.parse(localStorage.getItem(LS))||null}catch(e){return null}}
-function initDB(){if(!DB){DB={rub:[{id:'r1',nom:'Perso',ico:'🏠'},{id:'r2',nom:'Pro',ico:'💼'}],hist:[],memo:{},regl:{dossier:'Scanner Famille',appkey:'',defCopie:0}}}}
+function initDB(){if(!DB){DB={rub:[{id:'r1',nom:'Perso',ico:'🏠'},{id:'r2',nom:'Pro',ico:'💼'}],hist:[],memo:{},regl:{dossier:'Scanner Famille',appkey:'',defCopie:0,qualite:'haute'}}}}
 function sauve(){localStorage.setItem(LS,JSON.stringify(DB))}
 initDB();
 function toast(m,duree){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display='none',duree||2600)}
 function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function auj(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function frDate(iso){const p=(iso||'').split('-');return p.length===3?p[2]+'-'+p[1]+'-'+p[0]:iso}
+/* Qualités : haute par défaut, réductible pour gagner de la place */
+const QUALITES={base:{nom:'Base (PDF léger)',src:1600,crop:1400,maxW:1200,j:.72,mo:'~0,3 Mo'},moyenne:{nom:'Moyenne',src:2000,crop:1800,maxW:1600,j:.78,mo:'~0,6 Mo'},haute:{nom:'Haute (max lisibilité)',src:2600,crop:2200,maxW:2000,j:.82,mo:'~1 Mo'}};
+function Q(){return QUALITES[DB.regl.qualite]||QUALITES.haute}
+function estimePoids(){const m=parseFloat(Q().mo.replace('~','').replace(',','.').replace(' Mo',''))||0;const t=m*Math.max(1,pile.length);return (t<10?(Math.round(t*10)/10):Math.round(t)).toString().replace('.',',')+' Mo'}
 
 /* ---------- IDB copies locales ---------- */
 function idbOpen(){return new Promise((res,rej)=>{if(idb)return res(idb);const r=indexedDB.open('sfDocs',1);r.onupgradeneeded=e=>{e.target.result.createObjectStore('docs',{keyPath:'id'})};r.onsuccess=e=>{idb=e.target.result;res(idb)};r.onerror=()=>rej(r.error)})}
@@ -142,7 +146,8 @@ function vueScan(app){
   app.innerHTML=`<div class="carte">
    <button class="btn grand" id="bViseur">📸 Viseur en direct (cadre automatique)</button>
    <button class="btn sec grand" id="bPhoto" style="margin-top:8px">📷 Via l'app photo du téléphone</button>
-   <label style="text-align:center;color:var(--gris);font-weight:400;margin-top:8px">Chaque photo = une page. Photographie le document à plat, fond contrasté si possible.</label>
+   <label style="text-align:center;color:var(--gris);font-weight:400;margin-top:8px">Chaque photo = une page. Document à plat, fond contrasté si possible.</label>
+   <div style="text-align:center;margin-top:6px;font-size:.82rem;color:var(--bleu2);font-weight:600" id="qInfo"></div>
    ${pile.length?`<div style="margin-top:12px"><h2 style="font-size:.9rem;margin-bottom:8px">Pages du scan (${pile.length}) — touche une page pour la recadrer / corriger</h2>
    <div class="pages">${pile.map((p,i)=>`<div class="pag" data-i="${i}"><span class="num">${i+1}</span><button class="del" data-d="${i}">✕</button><span class="mv"><button class="up" data-u="${i}" ${i===0?'disabled':''}>⬆</button><button class="dn" data-n="${i}" ${i===pile.length-1?'disabled':''}>⬇</button></span><img src="${p.apercu}"></div>`).join('')}</div></div>`:`<div class="avert">Aucune page. Le rognage automatique se règle page par page (tu peux corriger les 4 coins à la main si besoin).</div>`}
    ${pile.length?`<div style="margin-top:14px" class="row"><button class="btn" id="bSave" style="flex:2">💾 Enregistrer (${pile.length} page${pile.length>1?'s':''})</button><button class="btn danger" id="bVider">Vider</button></div>`:''}
@@ -155,6 +160,7 @@ function vueScan(app){
   app.querySelectorAll('.del').forEach(b=>b.onclick=e=>{e.stopPropagation();pile.splice(+b.dataset.d,1);rendu()});
   app.querySelectorAll('.up').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.u;[pile[i-1],pile[i]]=[pile[i],pile[i-1]];rendu()});
   app.querySelectorAll('.dn').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.n;[pile[i],pile[i+1]]=[pile[i+1],pile[i]];rendu()});
+  const qi=document.getElementById('qInfo');if(qi)qi.innerHTML='Qualité : '+esc(Q().nom)+' · '+Q().mo+' par page'+(pile.length?' · pile ≈ '+esc(estimePoids()):'')+' — réglable dans ⚙️';
 }
 function vueSave(app){
   const r=DB.rub.find(x=>x.id===rubCour);
@@ -182,7 +188,7 @@ function vueSave(app){
    <div class="avert" id="dbxEtat"></div>
   </div>`;
   saveUI={mode:'lot',copie:!!(memo.copie),date:defDate};
-  const majResume=()=>{const d=saveUI.date,o=(document.getElementById('fObjet').value||'objet').replace(/\.pdf$/,'');document.getElementById('resumeNom').innerHTML=saveUI.mode==='page'
+  const majResume=()=>{const d=saveUI.date,o=(document.getElementById('fObjet').value||'objet').replace(/\.pdf$/,'');document.getElementById('resumeNom').innerHTML='<div style="font-size:.8rem;color:var(--gris);margin-bottom:4px">💾 Poids estimé : ~'+esc(estimePoids())+' ('+pile.length+' page'+(pile.length>1?'s':'')+' × '+Q().mo+', qualité '+esc(Q().nom.replace(/ \(.*\)/,''))+')</div>'+'page'
     ?`Sera créé : <b>${d} - ${esc(o)}.pdf</b> × ${pile.length} (dans « ${esc(DB.regl.dossier)}/${esc(r.nom)} »)`
     :`Sera créé : <b>${d} - ${esc(o)}.pdf</b> (lot de ${pile.length} pages, 1 seul PDF)`;document.getElementById('mDesc').textContent=saveUI.mode==='page'?'Un PDF par page photographiée.':'Un seul PDF regroupant toutes les pages.';
    document.getElementById('mLot').className=saveUI.mode==='page'?'btn':'btn sec';
@@ -225,6 +231,8 @@ function vueRegl(app){
    <ul class="hist">${DB.rub.map(r=>`<li><span class="rubIco" data-ico="${r.id}">${r.ico||'📄'}</span> <b>${esc(r.nom)}</b><span class="docBtns" style="margin-left:auto"><button data-ren="${r.id}">✎</button><button data-sup="${r.id}">✕</button></span></li>`).join('')}</ul>
    <button class="btn sec" id="addRub2">➕ Ajouter une rubrique</button>
    <label style="font-weight:400;color:var(--gris)">Chaque rubrique = un sous-dossier Dropbox, créé automatiquement au premier scan envoyé. Aucune manip à faire.</label></div>
+   <div class="carte"><h2>🖼️ Qualité des scans</h2><div id="qBtns"></div>
+   <label style="font-weight:400;color:var(--gris);margin-top:8px">S'applique aux captures à venir et à l'enregistrement. Haute = lisibilité max (~1 Mo/page), Base = PDF léger (~0,3 Mo/page). Le poids estimé s'affiche pendant le scan.</label></div>
    <div class="carte"><h2>☁️ Dropbox</h2>
    <div id="dbxStatut"></div>
    <label>App key de l'application Dropbox</label><input type="text" id="fAppkey" value="${esc(DB.regl.appkey||'')}" placeholder="ex : abc123def456">
@@ -240,6 +248,9 @@ function vueRegl(app){
   app.querySelectorAll('[data-sup]').forEach(b=>b.onclick=()=>{const r=DB.rub.find(x=>x.id===b.dataset.sup);if(confirm('Supprimer la rubrique « '+r.nom+' » ? (les fichiers Dropbox ne sont pas touchés)')){DB.rub=DB.rub.filter(x=>x.id!==r.dataset?b.dataset.sup:b.dataset.sup);sauve();rendu()}});
   app.querySelectorAll('[data-ico]').forEach(s=>s.onclick=()=>{const r=DB.rub.find(x=>x.id===s.dataset.ico);const ic=prompt('Emoji de la rubrique :',r.ico||'📄');if(ic){r.ico=ic;sauve();rendu()}});
   dbxEtatTxt(true);
+  const qb=document.getElementById('qBtns');
+  qb.innerHTML=Object.keys(QUALITES).map(k=>'<button class="chip" data-q="'+k+'" style="'+(DB.regl.qualite===k?'background:var(--bleu);color:#fff;':'')+'">'+esc(QUALITES[k].nom)+' · '+QUALITES[k].mo+'/page'+(DB.regl.qualite===k?' ✓':'')+'</button>').join(' ');
+  qb.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{DB.regl.qualite=b.dataset.q;sauve();vueRegl(document.getElementById('app'));toast('🖼️ Qualité : '+QUALITES[DB.regl.qualite].nom)});
 }
 
 /* ---------- IMPORT PHOTOS ---------- */
@@ -253,7 +264,7 @@ document.getElementById('fic').onchange=async e=>{
   rendu();toast('✅ '+fs.length+' page(s) ajoutée(s) — touche une page pour corriger le cadrage si besoin');
 };
 async function ajoutePage(img){
-  const petite=redim(img,2600);
+  const petite=redim(img,Q().src);
   const coins=detecte(petite);
   const rr=appliqueRendu(petite,coins,'auto');
   pile.push({img:petite,coins,mode:'auto',apercu:rr.toDataURL('image/jpeg',.55)});
@@ -366,7 +377,7 @@ function appliqueRendu(cvSrc,coins,mode){
   const [p1,p2,p3,p4]=coins;
   const l1=dist(p1,p4),l2=dist(p2,p3),l3=dist(p1,p2),l4=dist(p3,p4);
   const W=Math.max(l3,l4),H=Math.max(l1,l2);
-  const sc=Math.min(1,2200/Math.max(W,1));
+  const sc=Math.min(1,Q().crop/Math.max(W,1));
   const w=Math.max(1,Math.round(W*sc)),hh=Math.max(1,Math.round(H*sc));
   const out=document.createElement('canvas');out.width=w;out.height=hh;
   const ctx=out.getContext('2d');
@@ -501,10 +512,10 @@ async function pagesPdf(liste){
   const out=[];
   for(const p of liste){const r=appliqueRendu(p.img,p.coins,p.mode);
    // compresse
-   const c2=document.createElement('canvas');const maxW=2000;const sc=Math.min(1,maxW/r.width);c2.width=Math.round(r.width*sc);c2.height=Math.round(r.height*sc);
+   const c2=document.createElement('canvas');const maxW=Q().maxW;const sc=Math.min(1,maxW/r.width);c2.width=Math.round(r.width*sc);c2.height=Math.round(r.height*sc);
    if(sc<1)c2.getContext('2d').drawImage(r,0,0,c2.width,c2.height);
    const src=sc<1?c2:r;
-   out.push({dataURL:src.toDataURL('image/jpeg',.82),w:src.width,h:src.height});}
+   out.push({dataURL:src.toDataURL('image/jpeg',Q().j),w:src.width,h:src.height});}
   return out;
 }
 
