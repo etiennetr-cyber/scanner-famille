@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.5.0';
+const VERSION='1.5.1';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -351,6 +351,10 @@ function chargerImg(f){return new Promise((res,rej)=>{const u=URL.createObjectUR
 function redim(img,max){const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c}
 function gris(ctx,w,h){const d=ctx.getImageData(0,0,w,h);const g=new Float32Array(w*h);for(let i=0;i<w*h;i++)g[i]=(d.data[i*4]*.299+d.data[i*4+1]*.587+d.data[i*4+2]*.114);return g}
 function otsu(g){let sum=0;for(let i=0;i<g.length;i++)sum+=g[i];const hist=new Array(256).fill(0);for(let i=0;i<g.length;i++)hist[g[i]|0]++;const total=g.length;let sumB=0,wB=0,max=0,th=127;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=total-wB;if(!wF)break;sumB+=t*hist[t];const mB=sumB/wB,mF=(sum-sumB)/wF;const v=wB*wF*(mB-mF)*(mB-mF);if(v>=max){max=v;th=t}}return th}
+/* Otsu amélioré : renvoie aussi les moyennes des 2 classes (mB sombre / mF clair).
+   Sécurisé : un bloc de papier avec du simple bruit/gradient (mF-mB faible) n'est PAS binarisé,
+   sinon le seuil découpe le bruit et peint des taches noires aléatoires sur la page. */
+function otsu2(g){let sum=0;for(let i=0;i<g.length;i++)sum+=g[i];const hist=new Array(256).fill(0);for(let i=0;i<g.length;i++)hist[g[i]|0]++;const total=g.length;let sumB=0,wB=0,max=0,th=127,mB=0,mF=0;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=total-wB;if(!wF)break;sumB+=t*hist[t];const b=sumB/wB,f=(sum-sumB)/wF;const v=wB*wF*(b-f)*(b-f);if(v>=max){max=v;th=t;mB=b;mF=f}}return{th,mB,mF}}
 /* Détection des 4 coins : pixels clairs (papier) + points extrêmes en x+y / x−y */
 function detecte(cv){
   // Détection : seuillage ADAPTATIF (le pixel est "papier" s'il est plus clair que sa moy. locale)
@@ -571,13 +575,19 @@ function postRendu(ctx,w,h,mode){
     ctx.putImageData(d,0,0);return;
   }
   if(mode==='nb'){
-    // seuillage adaptatif approx : seuil = otsu local par blocs
+    // seuillage par blocs 64 px avec otsu2 : on ne binarise QUE si le bloc a 2 vraies classes
+    // (texte vs papier). Sinon le bloc est uniforme -> papier (même grisé/ombreux) = blanc,
+    // trait épais noir = noir. Le seuil = milieu des moyennes des classes (robuste au bruit).
     const g=new Float32Array(n);for(let i=0;i<n;i++)g[i]=(p[i*4]*.299+p[i*4+1]*.587+p[i*4+2]*.114);
     const BS=64;for(let by=0;by<h;by+=BS)for(let bx=0;bx<w;bx+=BS){
       const bw=Math.min(BS,w-bx),bh=Math.min(BS,h-by);
-      const seg=[];for(let y=0;y<bh;y++)for(let x=0;x<bw;x++)seg.push(g[(by+y)*w+bx+x]);
-      const th=otsu(seg);
-      for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const i=((by+y)*w+bx+x);const v=g[i]>=th?255:0;p[i*4]=v;p[i*4+1]=v;p[i*4+2]=v}}
+      const seg=[];let ssum=0;for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const v=g[(by+y)*w+bx+x];seg.push(v);ssum+=v}
+      const o=otsu2(seg),moy=ssum/seg.length;
+      const bin=o.mF-o.mB>40,t=(o.mB+o.mF)/2;
+      for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){
+        const i=((by+y)*w+bx+x);let v;
+        if(bin)v=g[i]>t?255:0;else v=moy<100?0:255;
+        p[i*4]=v;p[i*4+1]=v;p[i*4+2]=v}}
     ctx.putImageData(d,0,0);return;
   }
   // auto : étirement contraste (2%)
