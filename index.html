@@ -37,13 +37,13 @@ main{max-width:640px;margin:0 auto;padding:14px}
 label{display:block;font-size:.82rem;color:var(--gris);margin:10px 0 4px;font-weight:600}
 input[type=text],input[type=date],input[type=password],select{width:100%;padding:11px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:1rem;background:#fff}
 .chip{display:inline-flex;align-items:center;gap:6px;background:#e0e7ff;color:var(--bleu2);border-radius:999px;padding:5px 11px;font-size:.8rem;margin:3px 3px 0 0;cursor:pointer;border:none}
-.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:8px}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px}
 .pag{position:relative;border-radius:10px;overflow:hidden;background:#e2e8f0;aspect-ratio:3/4;cursor:pointer}
 .pag img{width:100%;height:100%;object-fit:cover;display:block}
 .pag .num{position:absolute;top:4px;left:4px;background:rgba(0,0,0,.6);color:#fff;font-size:.7rem;padding:2px 7px;border-radius:8px}
 .pag .del{position:absolute;top:3px;right:3px;background:rgba(220,38,38,.9);color:#fff;border:none;border-radius:8px;font-size:.7rem;padding:3px 6px}
-.pag .mv{position:absolute;bottom:3px;left:3px;display:flex;gap:3px}
-.pag .mv button{background:rgba(37,99,235,.9);color:#fff;border:none;border-radius:7px;font-size:.72rem;padding:2px 6px;line-height:1.3}
+.pag .mv{position:absolute;bottom:3px;left:3px;right:3px;display:flex;gap:3px}
+.pag .mv button{background:rgba(37,99,235,.92);color:#fff;border:none;border-radius:7px;font-size:.82rem;padding:5px 0;line-height:1.2;flex:1;min-width:0}
 .pag .mv button:disabled{background:rgba(100,116,139,.5)}
 .hist{list-style:none}
 .hist li{padding:9px 2px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:8px;font-size:.9rem}
@@ -92,7 +92,7 @@ h2{display:flex;align-items:center;gap:8px}
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.4.5';
+const VERSION='1.5.0';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -149,7 +149,7 @@ function vueScan(app){
    <label style="text-align:center;color:var(--gris);font-weight:400;margin-top:8px">Chaque photo = une page. Document à plat, fond contrasté si possible.</label>
    <div style="text-align:center;margin-top:6px;font-size:.82rem;color:var(--bleu2);font-weight:600" id="qInfo"></div>
    ${pile.length?`<div style="margin-top:12px"><h2 style="font-size:.9rem;margin-bottom:8px">Pages du scan (${pile.length}) — touche une page pour la recadrer / corriger</h2>
-   <div class="pages">${pile.map((p,i)=>`<div class="pag" data-i="${i}"><span class="num">${i+1}</span><button class="del" data-d="${i}">✕</button><span class="mv"><button class="up" data-u="${i}" ${i===0?'disabled':''}>⬆</button><button class="dn" data-n="${i}" ${i===pile.length-1?'disabled':''}>⬇</button></span><img src="${p.apercu}"></div>`).join('')}</div></div>`:`<div class="avert">Aucune page. Le rognage automatique se règle page par page (tu peux corriger les 4 coins à la main si besoin).</div>`}
+   <div class="pages">${pile.map((p,i)=>`<div class="pag" data-i="${i}"><span class="num">${i+1}</span><button class="del" data-d="${i}">✕</button><span class="mv"><button class="up" data-u="${i}" ${i===0?'disabled':''}>⬆</button><button class="dn" data-n="${i}" ${i===pile.length-1?'disabled':''}>⬇</button><button class="rot" data-r="${i}" title="Pivoter 90° à droite">⟳</button><button class="mir" data-m="${i}" title="Effet miroir">↔</button></span><img src="${p.apercu}"></div>`).join('')}</div></div>`:`<div class="avert">Aucune page. Le rognage automatique se règle page par page (tu peux corriger les 4 coins à la main si besoin).</div>`}
    ${pile.length?`<div style="margin-top:14px" class="row"><button class="btn" id="bSave" style="flex:2">💾 Enregistrer (${pile.length} page${pile.length>1?'s':''})</button><button class="btn danger" id="bVider">Vider</button></div>`:''}
   </div>`;
   document.getElementById('bPhoto').onclick=()=>document.getElementById('fic').click();
@@ -160,6 +160,8 @@ function vueScan(app){
   app.querySelectorAll('.del').forEach(b=>b.onclick=e=>{e.stopPropagation();pile.splice(+b.dataset.d,1);rendu()});
   app.querySelectorAll('.up').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.u;[pile[i-1],pile[i]]=[pile[i],pile[i-1]];rendu()});
   app.querySelectorAll('.dn').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.n;[pile[i],pile[i+1]]=[pile[i+1],pile[i]];rendu()});
+  app.querySelectorAll('.rot').forEach(b=>b.onclick=e=>{e.stopPropagation();pivoterPage(+b.dataset.r)});
+  app.querySelectorAll('.mir').forEach(b=>b.onclick=e=>{e.stopPropagation();miroirPage(+b.dataset.m)});
   const qi=document.getElementById('qInfo');if(qi)qi.innerHTML='Qualité : '+esc(Q().nom)+' · '+Q().mo+' par page'+(pile.length?' · pile ≈ '+esc(estimePoids()):'')+' — réglable dans ⚙️';
 }
 function vueSave(app){
@@ -275,6 +277,27 @@ async function ajoutePage(img){
   const coinsP=coins.map(p=>[Math.max(0,Math.min(p[0]*kx,petite.width)),Math.max(0,Math.min(p[1]*ky,petite.height))]);
   const rr=appliqueRendu(petite,coinsP,'auto');
   pile.push({img:petite,coins:coinsP,mode:'auto',apercu:rr.toDataURL('image/jpeg',.55)});
+}
+/* ---------- EFFETS PAR PAGE : pivoter 90° / miroir (image + coins transformés ensemble) ---------- */
+function coinRot90(q,H){return [H-q[1],q[0]]} // (x,y) -> (H-y, x) pour une rotation 90° à droite
+function coinMiroir(q,W){return [W-q[0],q[1]]} // (x,y) -> (W-x, y)
+function pivoterPage(i){
+  const p=pile[i];const img=p.img;
+  const c=document.createElement('canvas');c.width=img.height;c.height=img.width;
+  const ctx=c.getContext('2d');ctx.translate(c.width/2,c.height/2);ctx.rotate(Math.PI/2);ctx.drawImage(img,-img.width/2,-img.height/2);
+  p.coins=[3,0,1,2].map(k=>coinRot90(p.coins[k],img.height)); // ré-étiquetage : HG,HD,BD,BG après rotation
+  p.img=c;
+  const r=appliqueRendu(p.img,p.coins,p.mode);p.apercu=r.toDataURL('image/jpeg',.55);
+  rendu();toast('⟳ Page '+(i+1)+' pivotée');
+}
+function miroirPage(i){
+  const p=pile[i];const img=p.img;
+  const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+  const ctx=c.getContext('2d');ctx.translate(img.width,0);ctx.scale(-1,1);ctx.drawImage(img,0,0);
+  p.coins=[1,0,3,2].map(k=>coinMiroir(p.coins[k],img.width)); // ré-étiquetage : HG,HD,BD,BG après miroir
+  p.img=c;
+  const r=appliqueRendu(p.img,p.coins,p.mode);p.apercu=r.toDataURL('image/jpeg',.55);
+  rendu();toast('↔ Page '+(i+1)+' en miroir');
 }
 /* ---------- VISEUR EN DIRECT (cadre du document affiché avant la photo) ---------- */
 let visStream=null,visTimer=null;
