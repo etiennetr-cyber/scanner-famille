@@ -63,6 +63,17 @@ toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:
 h2 .raz{margin-left:auto;background:#e2e8f0;color:#475569;border:none;border-radius:8px;font-size:.72rem;font-weight:600;padding:5px 10px;cursor:pointer;transition:background .15s}
 h2 .raz:active{background:#cbd5e1}
 h2{display:flex;align-items:center;gap:8px}
+#emojiPick{position:fixed;inset:0;background:rgba(15,23,42,.75);z-index:150;display:none;align-items:center;justify-content:center;padding:16px}
+#emojiPick.ouvert{display:flex}
+.eBox{background:#fff;border-radius:14px;padding:14px;max-width:420px;width:100%;max-height:82vh;overflow:auto}
+.eBox h2{font-size:1rem;margin-bottom:8px}
+#eSugg label{font-weight:600;font-size:.78rem;color:var(--bleu2)}
+.eGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin:4px 0 10px}
+.eGrid button{font-size:1.5rem;background:#e2e8f0;border:none;border-radius:10px;padding:8px 0;cursor:pointer}
+.eGrid button:active{background:#cbd5e1}
+#eCats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+#eCats button{background:#e0e7ff;color:var(--bleu2);border:none;border-radius:999px;padding:5px 11px;font-size:.8rem;cursor:pointer}
+#eCats button.actif{background:var(--bleu);color:#fff}
 .rubIco{cursor:pointer;font-size:1.1rem}
 </style>
 </head>
@@ -89,10 +100,16 @@ h2{display:flex;align-items:center;gap:8px}
   <button class="btn" id="editOk">✓ Terminer</button>
 </div></div>
 <toast id="toast"></toast>
+<div id="emojiPick"><div class="eBox">
+  <h2>😀 Choisis un emoji <button class="raz" id="eFermer">✕</button></h2>
+  <div id="eSugg"></div>
+  <div id="eCats"></div>
+  <div id="eGrid"></div>
+</div></div>
 <input type="file" id="fic" accept="image/*" capture="environment" multiple style="display:none">
 <script>
 'use strict';
-const VERSION='1.5.1';
+const VERSION='1.6.0';
 const LS='scanFamille';
 let DB=charge();
 let vue='accueil', rubCour=null, pile=[], editIdx=-1, editCorners=null, editImg=null, saveUI=null;
@@ -109,6 +126,46 @@ function frDate(iso){const p=(iso||'').split('-');return p.length===3?p[2]+'-'+p
 const QUALITES={base:{nom:'Base (PDF léger)',src:1600,crop:1400,maxW:1200,j:.72,mo:'~0,3 Mo'},moyenne:{nom:'Moyenne',src:2000,crop:1800,maxW:1600,j:.78,mo:'~0,6 Mo'},haute:{nom:'Haute (max lisibilité)',src:2600,crop:2200,maxW:2000,j:.82,mo:'~1 Mo'}};
 function Q(){return QUALITES[DB.regl.qualite]||QUALITES.haute}
 function estimePoids(){const m=parseFloat(Q().mo.replace('~','').replace(',','.').replace(' Mo',''))||0;const t=m*Math.max(1,pile.length);return (t<10?(Math.round(t*10)/10):Math.round(t)).toString().replace('.',',')+' Mo'}
+
+/* ---------- BASE D'EMOJIS DES RUBRIQUES + suggestions par thème ---------- */
+const EMOJIS={
+  travail:{nom:'💼 Travail',liste:['💼','🏢','🖥️','📊','📋','📅','📎','🤝','✍️','🧑‍💻','📞','⚙️']},
+  immo:{nom:'🏠 Immobilier',liste:['🏠','🔑','📜','🛏️','🛋️','🧱','🏗️','🚪','💰','🧹','🔧','📐']},
+  voyage:{nom:'✈️ Voyage',liste:['✈️','🚗','🚆','🗺️','🧳','🏖️','🏝️','🏔️','🚲','🎡','🏕️','⛵']},
+  compta:{nom:'🧾 Factures & compta',liste:['🧾','💶','💳','📊','🏦','💸','🪙','📉','🧮','🗓️']},
+  famille:{nom:'👨‍👩‍👧‍👦 Famille',liste:['👨‍👩‍👧‍👦','🎁','🎂','🎓','🎮','📸','🐶','🐈','⚽','🍽️']},
+  sante:{nom:'🏥 Santé',liste:['🏥','⚕️','💊','🦷','🩺','🤒','🧴','👓']},
+  admin:{nom:'🗂️ Administratif',liste:['🗂️','🪪','📇','✉️','🏛️','🛡️','🖋️','📄','📌','🔐']},
+  autre:{nom:'⭐ Autres',liste:['⭐','❤️','📚','🎵','🍲','🛠️','💡','🚗','🛒','🏷️']}
+};
+const SUGG_EMOJI=[
+  [/immo|logement|appart|maison|loyer|bail|locat/i,['🏠','🔑','📜']],
+  [/factur|compta|banq|impot|compt|budget|paie|salaire|credit/i,['🧾','💶','📊']],
+  [/voyage|vacance|billet|hotel|route|week/i,['✈️','🗺️','🧳']],
+  [/travail|pro\b|boulot|bureau|client|dossier|mission|laeti/i,['💼','🏢','📋']],
+  [/sante|medic|docteur|pharma|dentiste|kine|hopital/i,['🏥','⚕️','💊']],
+  [/famil|enfant|ecole|marie|perso/i,['👨‍👩‍👧‍👦','🎓','🎁']],
+  [/admin|papier|identite|assurance|justice|cni|passeport/i,['🗂️','🪪','✉️']],
+  [/voitur|auto|permis/i,['🚗','🔧','📄']]
+];
+function sugEmojis(nom){const n=(nom||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');for(const s of SUGG_EMOJI)if(s[0].test(n))return s[1];return['📄','⭐','💼']}
+let emojiCb=null,emojiCat='travail';
+function choixEmoji(nom,cb){
+  emojiCb=cb;
+  const sug=sugEmojis(nom);
+  document.getElementById('eSugg').innerHTML='<label>Suggestions'+(nom?' pour « '+esc(nom)+' »':'')+'</label><div class="eGrid">'+sug.map(e=>'<button data-e="'+e+'">'+e+'</button>').join('')+'</div>';
+  document.getElementById('eCats').innerHTML=Object.keys(EMOJIS).map(k=>'<button data-c="'+k+'" class="'+(k===emojiCat?'actif':'')+'">'+EMOJIS[k].nom+'</button>').join('');
+  eAffCat();
+  document.getElementById('emojiPick').classList.add('ouvert');
+}
+function eAffCat(){
+  document.getElementById('eGrid').innerHTML='<div class="eGrid">'+EMOJIS[emojiCat].liste.map(e=>'<button data-e="'+e+'">'+e+'</button>').join('')+'</div>';
+  document.querySelectorAll('#eCats button').forEach(b=>b.classList.toggle('actif',b.dataset.c===emojiCat));
+}
+function eChoisir(e){document.getElementById('emojiPick').classList.remove('ouvert');if(emojiCb){const cb=emojiCb;emojiCb=null;cb(e)}}
+document.getElementById('eFermer').onclick=()=>{emojiCb=null;document.getElementById('emojiPick').classList.remove('ouvert')};
+document.getElementById('eSugg').onclick=document.getElementById('eGrid').onclick=ev=>{const b=ev.target.closest('button[data-e]');if(b)eChoisir(b.dataset.e)};
+document.getElementById('eCats').onclick=ev=>{const b=ev.target.closest('button[data-c]');if(b){emojiCat=b.dataset.c;eAffCat()}};
 
 /* ---------- IDB copies locales ---------- */
 function idbOpen(){return new Promise((res,rej)=>{if(idb)return res(idb);const r=indexedDB.open('sfDocs',1);r.onupgradeneeded=e=>{e.target.result.createObjectStore('docs',{keyPath:'id'})};r.onsuccess=e=>{idb=e.target.result;res(idb)};r.onerror=()=>rej(r.error)})}
@@ -136,7 +193,7 @@ function vueAccueil(app){
   ${h.length?`<ul class="hist">${h.map(x=>`<li>📄 <span><b>${esc(x.nom)}</b><br><span class="meta">${esc(x.rub)} · ${esc(x.date)}</span></span><span class="cloud" title="${x.cloud?'sur Dropbox':'en attente d’envoi'}${x.local?' · copie sur ce téléphone':''}">${x.local?'📱':'☁️'}</span></li>`).join('')}</ul>`:''}</div>
   <div class="carte"><h2>🗂️ Mes documents <span style="font-weight:400;color:var(--gris);font-size:.75rem">(copies locales sur ce téléphone)</span></h2><button class="btn sec grand" id="voirDocs">Voir les copies locales</button></div>`;
   app.querySelectorAll('.pastille[data-rub]').forEach(p=>p.onclick=()=>{rubCour=p.dataset.rub;pile=[];vue='scan';rendu()});
-  const ar=document.getElementById('addRub');if(ar)ar.onclick=()=>{vue='regl';rendu();setTimeout(()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;DB.rub.push({id:'r'+Date.now(),nom:n,ico:'📄'});sauve();vue='accueil';rendu()},50)};
+  const ar=document.getElementById('addRub');if(ar)ar.onclick=()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;choixEmoji(n,e=>{DB.rub.push({id:'r'+Date.now(),nom:n,ico:e});sauve();rendu()})};
   document.getElementById('voirDocs').onclick=()=>{vue='docs';rendu()};
   const br=document.getElementById('bRazHist');if(br)br.onclick=()=>{if(confirm('Vider la liste des derniers scans ?\n\nLes fichiers ne sont NI supprimés de Dropbox NI du téléphone : seule la liste de rappel disparaît.')){DB.hist=[];sauve();rendu();toast('🧹 Liste des derniers scans vidée')}};
 }
@@ -247,10 +304,10 @@ function vueRegl(app){
   document.getElementById('bMaj').onclick=async()=>{try{const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)r.unregister();if(window.caches){const cs=await caches.keys();for(const c of cs)await caches.delete(c)}}catch(e){}location.href=location.pathname.replace(/index\.html$/i,'')+'?maj='+Date.now()};
   document.getElementById('bSaveRegl').onclick=()=>{DB.regl.appkey=document.getElementById('fAppkey').value.trim();DB.regl.dossier=document.getElementById('fDossier').value.trim()||'Scanner Famille';sauve();toast('💾 Réglages enregistrés');vueRegl(document.getElementById('app'))};
   document.getElementById('bConnect').onclick=dbxConnect;
-  document.getElementById('addRub2').onclick=()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;DB.rub.push({id:'r'+Date.now(),nom:n,ico:'📄'});sauve();rendu()};
+  document.getElementById('addRub2').onclick=()=>{const n=prompt('Nom de la nouvelle rubrique :');if(!n)return;choixEmoji(n,e=>{DB.rub.push({id:'r'+Date.now(),nom:n,ico:e});sauve();rendu()})};
   app.querySelectorAll('[data-ren]').forEach(b=>b.onclick=()=>{const r=DB.rub.find(x=>x.id===b.dataset.ren);const n=prompt('Nouveau nom :',r.nom);if(n){r.nom=n;sauve();rendu()}});
   app.querySelectorAll('[data-sup]').forEach(b=>b.onclick=()=>{const r=DB.rub.find(x=>x.id===b.dataset.sup);if(confirm('Supprimer la rubrique « '+r.nom+' » ? (les fichiers Dropbox ne sont pas touchés)')){DB.rub=DB.rub.filter(x=>x.id!==r.dataset?b.dataset.sup:b.dataset.sup);sauve();rendu()}});
-  app.querySelectorAll('[data-ico]').forEach(s=>s.onclick=()=>{const r=DB.rub.find(x=>x.id===s.dataset.ico);const ic=prompt('Emoji de la rubrique :',r.ico||'📄');if(ic){r.ico=ic;sauve();rendu()}});
+  app.querySelectorAll('[data-ico]').forEach(sp=>sp.onclick=()=>{const r=DB.rub.find(x=>x.id===sp.dataset.ico);choixEmoji(r.nom,e=>{r.ico=e;sauve();rendu()})});
   dbxEtatTxt(true);
   const qb=document.getElementById('qBtns');
   qb.innerHTML=Object.keys(QUALITES).map(k=>'<button class="chip" data-q="'+k+'" style="'+(DB.regl.qualite===k?'background:var(--bleu);color:#fff;':'')+'">'+esc(QUALITES[k].nom)+' · '+QUALITES[k].mo+'/page'+(DB.regl.qualite===k?' ✓':'')+'</button>').join(' ');
